@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>لوحة تحكم دليني</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+<style>
+:root{--g:#0a8a5f;--bg:#f3f5f7;--c:#fff;--tx:#14171a;--mu:#6b7280;--r:#e5484d}
+@media(prefers-color-scheme:dark){:root{--bg:#14171a;--c:#1f2429;--tx:#f2f4f6;--mu:#9aa3ad}}
+*{box-sizing:border-box;margin:0}body{font-family:"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--tx)}
+header{background:var(--g);color:#fff;padding:12px 20px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header b{font-size:20px;margin-inline-end:16px}
+header button{background:#fff2;color:#fff;border:0;border-radius:10px;padding:9px 16px;font:inherit;cursor:pointer}
+header button.on{background:#fff;color:var(--g);font-weight:700}
+main{max-width:1000px;margin:18px auto;padding:0 14px}
+.card{background:var(--c);border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
+.f{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,textarea{font:inherit;padding:9px 12px;border-radius:10px;border:1px solid #8884;background:var(--c);color:var(--tx);min-width:0}
+.b{border:0;border-radius:10px;padding:9px 16px;font:inherit;cursor:pointer;background:var(--g);color:#fff}
+.b.r{background:var(--r)}.b.s{background:#8883;color:var(--tx)}
+.mu{color:var(--mu);font-size:14px}.pill{padding:3px 10px;border-radius:20px;background:#8883;font-size:13px}
+#map{height:300px;border-radius:14px;margin-bottom:10px}
+.stat{display:flex;gap:12px;margin-bottom:12px}.stat div{flex:1;text-align:center}.stat b{font-size:28px;color:var(--g);display:block}
+#login{max-width:340px;margin:20vh auto}
+</style></head><body>
+<div id="login" class="card"><h2 style="margin-bottom:12px">دخول المشرف</h2><div class="f"><input id="pw" type="password" placeholder="كلمة السر" style="flex:1" onkeydown="event.key==='Enter'&&login()"><button class="b" onclick="login()">دخول</button></div></div>
+<div id="app" hidden>
+<header><b>دليني · لوحة التحكم</b><button data-t="s">الاقتراحات</button><button data-t="p">الأماكن</button><button data-t="r">البلاغات</button><button data-t="c">الإعدادات</button></header>
+<main><div class="stat" id="stat"></div><div id="v"></div></main></div>
+<script src="/config.js"></script>
+<script>
+const TOKEN=window.MAPBOX_TOKEN||'';
+const CATS=['وقود','شواحن','مواقف','مطاعم','بقالة','مستشفيات','تسوق','بنوك','مساجد','مواصلات','تعليم','ترفيه','أخرى'];
+const RT=['حادث','ازدحام','خطر على الطريق','نقطة تفتيش','كاميرا سرعة','طريق مغلق','شرطة'];
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let tk=sessionStorage.tk,map;
+async function A(p,m='GET',b){const r=await fetch('/api/admin'+p,{method:m,headers:{'Content-Type':'application/json',Authorization:'Bearer '+tk},body:b?JSON.stringify(b):undefined});
+ if(r.status===401){sessionStorage.tk='';location.reload();throw 0}return r.json()}
+async function login(){const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('#pw').value})});
+ if(!r.ok)return alert('كلمة السر غير صحيحة');tk=(await r.json()).token;sessionStorage.tk=tk;start()}
+document.querySelectorAll('header button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
+function start(){$('#login').hidden=true;$('#app').hidden=false;tab('s')}
+async function tab(t){document.querySelectorAll('header button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+ const s=await A('/stats');$('#stat').innerHTML=`<div class="card"><b>${s.pending}</b>اقتراحات بانتظار المراجعة</div><div class="card"><b>${s.places}</b>مكان</div><div class="card"><b>${s.reports}</b>بلاغ نشط</div>`;
+ if(map){map.remove();map=null}({s:sug,p:places,r:reps,c:sets})[t]()}
+const opts=c=>CATS.map(x=>`<option ${x===c?'selected':''}>${x}</option>`).join('');
+/* الاقتراحات */
+async function sug(){const l=await A('/suggestions');
+ $('#v').innerHTML=l.length?l.map(x=>`<div class="card" id="s${x.id}"><div class="f"><input class="n" value="${esc(x.name)}" style="flex:1"><select class="c">${opts(x.cat)}</select></div>
+ <p class="mu" style="margin:8px 0">${esc(x.note)||'بدون ملاحظة'} · <a target="_blank" href="https://www.google.com/maps?q=${x.lat},${x.lng}">عرض على الخريطة</a></p>
+ <div class="f"><input class="la" value="${x.lat}" size="11"><input class="lo" value="${x.lng}" size="11"><button class="b" onclick="appr(${x.id})">قبول ونشر</button><button class="b r" onclick="rej(${x.id})">رفض</button></div></div>`).join(''):'<div class="card mu">لا توجد اقتراحات جديدة.</div>'}
+async function appr(i){const e=$('#s'+i);await A(`/suggestions/${i}/approve`,'POST',{name:e.querySelector('.n').value,cat:e.querySelector('.c').value,lat:+e.querySelector('.la').value,lng:+e.querySelector('.lo').value});tab('s')}
+async function rej(i){if(confirm('رفض الاقتراح؟')){await A(`/suggestions/${i}/reject`,'POST');tab('s')}}
+/* الأماكن */
+let PL=[],mk;
+async function places(q=''){const l=PL=await A('/places?q='+encodeURIComponent(q));
+ $('#v').innerHTML=`<div class="card"><div id="map"></div><div class="f"><input id="pn" placeholder="الاسم" style="flex:1"><select id="pc">${opts()}</select><input id="pa" placeholder="العنوان"><input id="pp" placeholder="الهاتف" size="12"></div>
+ <div class="f" style="margin-top:8px"><input id="pla" placeholder="خط العرض" size="11"><input id="plo" placeholder="خط الطول" size="11"><input type="hidden" id="pid"><button class="b" onclick="savePl()">حفظ</button><button class="b s" onclick="places()">جديد</button><span class="mu">انقر على الخريطة لتحديد الموقع</span></div></div>
+ <div class="card"><input placeholder="بحث…" oninput="places(this.value)" value="${esc(q)}" style="width:100%;margin-bottom:8px">${l.map((p,i)=>`<div class="f" style="padding:8px 0;border-top:1px solid #8883"><b style="flex:1">${esc(p.name)}</b><span class="pill">${esc(p.cat)}</span><button class="b s" onclick="editPl(${i})">تعديل</button><button class="b r" onclick="delPl(${p.id})">حذف</button></div>`).join('')||'<span class="mu">لا توجد أماكن.</span>'}</div>`;
+ map=new mapboxgl.Map({container:'map',style:'mapbox://styles/mapbox/streets-v12',center:[44.3661,33.3152],zoom:11,accessToken:TOKEN});
+ map.on('click',e=>setLL(e.lngLat.lat,e.lngLat.lng))}
+mapboxgl.accessToken=TOKEN;
+function setLL(la,lo){$('#pla').value=la.toFixed(6);$('#plo').value=lo.toFixed(6);mk?.remove();mk=new mapboxgl.Marker().setLngLat([lo,la]).addTo(map)}
+function editPl(i){const p=PL[i];$('#pid').value=p.id;$('#pn').value=p.name;$('#pc').value=p.cat;$('#pa').value=p.addr||'';$('#pp').value=p.phone||'';setLL(p.lat,p.lng);map.flyTo({center:[p.lng,p.lat],zoom:15});scrollTo(0,0)}
+async function savePl(){const b={name:$('#pn').value,cat:$('#pc').value,addr:$('#pa').value,phone:$('#pp').value,lat:+$('#pla').value,lng:+$('#plo').value},id=$('#pid').value;
+ if(!b.name||!b.lat||!b.lng)return alert('الاسم والموقع مطلوبان');await A(id?'/places/'+id:'/places',id?'PUT':'POST',b);tab('p')}
+async function delPl(i){if(confirm('حذف المكان؟')){await A('/places/'+i,'DELETE');tab('p')}}
+/* البلاغات */
+async function reps(st='active'){const l=await A('/reports?status='+st);
+ $('#v').innerHTML=`<div class="f" style="margin-bottom:10px"><button class="b ${st==='active'?'':'s'}" onclick="reps('active')">النشطة</button><button class="b ${st==='hidden'?'':'s'}" onclick="reps('hidden')">المخفية</button></div>`+
+ (l.map(r=>`<div class="card f"><b style="flex:1">${RT[r.type]||'بلاغ'}</b><span class="mu">${new Date(r.created).toLocaleString('ar-IQ')}</span><span class="pill">✔ ${r.yes}</span><span class="pill">✖ ${r.no}</span>
+ <a target="_blank" href="https://www.google.com/maps?q=${r.lat},${r.lng}">الموقع</a>
+ ${st==='active'?`<button class="b s" onclick="ra(${r.id},'hide','${st}')">إخفاء</button>`:`<button class="b" onclick="ra(${r.id},'restore','${st}')">استعادة</button>`}<button class="b r" onclick="ra(${r.id},'delete','${st}')">حذف</button></div>`).join('')||'<div class="card mu">لا توجد بلاغات.</div>')}
+async function ra(i,a,st){if(a==='delete'&&!confirm('حذف نهائي؟'))return;await A(`/reports/${i}/${a}`,'POST');reps(st)}
+/* الإعدادات */
+async function sets(){const c=await A('/settings'),f=(k,t)=>`<label class="f"><span style="flex:1">${t}</span><input type="number" min="1" id="k_${k}" value="${c[k]}" style="width:100px"></label>`;
+ $('#v').innerHTML=`<div class="card"><h3 style="margin-bottom:12px">قواعد البلاغات</h3>${f('hide_threshold','عدد التبليغات بـ«غير موجود» لإخفاء البلاغ')}<br>${f('ttl_hours','مدة بقاء البلاغ دون تأكيد (ساعات)')}<br>${f('camera_days','مدة بقاء الكاميرا دون تأكيد (أيام)')}<br>${f('confirm_radius','المسافة التي يُسأل عندها المستخدم (متر)')}<br><button class="b" onclick="saveS()">حفظ</button></div>`}
+async function saveS(){const b={};['hide_threshold','ttl_hours','camera_days','confirm_radius'].forEach(k=>b[k]=+$('#k_'+k).value);await A('/settings','PUT',b);alert('تم الحفظ')}
+if(tk)start();
+</script></body></html>
