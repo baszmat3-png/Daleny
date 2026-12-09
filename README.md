@@ -5,7 +5,7 @@
 ## التشغيل
 ```bash
 npm install
-ADMIN_PASSWORD=كلمة_سر_قوية npm start
+DATABASE_URL=postgres://... ADMIN_PASSWORD=كلمة_سر_قوية npm start
 ```
 - الواجهة: `http://localhost:3000`
 - لوحة التحكم: `http://localhost:3000/admin.html`
@@ -15,5 +15,5 @@ ADMIN_PASSWORD=كلمة_سر_قوية npm start
 |---|---|
 | `ADMIN_PASSWORD` | كلمة سر المشرف (مطلوبة) |
 | `PORT` | المنفذ (الافتراضي 3000) |
-| `DB` | مسار قاعدة SQLite (الافتراضي `darbouna.db`) |
+| `DATABASE_URL` | رابط PostgreSQL (الجداول بالبادئة `dl_`) |
 | `MAPBOX_TOKEN` | مفتاح Mapbox العام (`pk.`) — يُقدَّم للواجهة عبر `/config.js` |
