@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <title>دليني</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://api.mapbox.com" crossorigin>
+<link rel="preconnect" href="https://events.mapbox.com" crossorigin>
+<link rel="dns-prefetch" href="https://a.tiles.mapbox.com">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
 <style>
@@ -15,11 +18,11 @@ html,body{height:100%;font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",sans-seri
 .fab{position:fixed;width:54px;height:54px;border-radius:18px;border:0;background:var(--bg);color:var(--tx);box-shadow:0 2px 10px #0003;font-size:24px;display:grid;place-items:center;cursor:pointer;z-index:5}
 #bLayers{top:calc(14px + env(safe-area-inset-top));right:14px}
 #bMenu{top:calc(14px + env(safe-area-inset-top));left:14px}
-#bLoc{bottom:50%;left:14px;display:none}
-#bRep{background:var(--yel);left:14px;z-index:5}
+#bLoc{bottom:calc(var(--sh,40vh) + 14px);left:14px;display:none;transition:bottom .2s}
+#bRep{background:var(--yel);right:14px;bottom:calc(var(--sh,40vh) + 14px);transition:bottom .2s}
 #bSpeed{right:14px;border-radius:50%;flex-direction:column;font-weight:700;font-size:22px;line-height:1;display:none}
 #bSpeed small{font-size:11px;color:var(--mu);font-weight:400}
-#sheet{position:fixed;inset-inline:0;bottom:0;background:var(--bg);border-radius:26px 26px 0 0;padding:10px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px #0003;max-height:72vh;overflow:auto;z-index:6}
+#sheet{position:fixed;inset-inline:0;bottom:0;background:var(--bg);border-radius:26px 26px 0 0;padding:10px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px #0003;max-height:64vh;overflow:auto;z-index:6}
 #sheet:before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:var(--bg2);margin:0 auto 12px}
 h2{font-size:22px;margin:6px 0 12px}
 .search{display:flex;align-items:center;gap:10px;background:var(--bg2);border-radius:18px;padding:0 14px;height:54px}
@@ -44,7 +47,18 @@ h2{font-size:22px;margin:6px 0 12px}
 #banner small{display:block;font-size:14px;font-weight:400;opacity:.75}
 .me{width:20px;height:20px;border-radius:50%;background:var(--g);border:3px solid #fff;box-shadow:0 0 0 6px #15c98c44}
 .pin{font-size:30px;filter:drop-shadow(0 2px 3px #0006);cursor:pointer}
-#toast{position:fixed;top:90px;left:50%;transform:translateX(-50%);background:#14171a;color:#fff;padding:10px 18px;border-radius:14px;z-index:20;display:none}
+#toast{position:fixed;top:90px;left:50%;transform:translateX(-50%);background:#14171a;color:#fff;padding:10px 18px;border-radius:14px;z-index:80;display:none}
+/* صفحة كاملة مستقلة (القائمة والإعدادات والمفضلة) */
+#page{position:fixed;inset:0;background:var(--bg);z-index:50;display:none;flex-direction:column}
+#page header{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid var(--bg2)}
+#page header h2{margin:0;flex:1}
+#page .body{flex:1;overflow:auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+.bk{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--bg2);color:var(--tx);font-size:20px;cursor:pointer}
+.dk{flex:none;background:var(--bg2);color:var(--g);font-weight:700;font-size:13px;padding:6px 10px;border-radius:12px;white-space:nowrap}
+.note{color:var(--mu);font-size:13px;margin:-4px 0 6px}
+.sk{display:block;background:linear-gradient(90deg,var(--bg2),#8883,var(--bg2));background-size:200% 100%;animation:sk 1.2s linear infinite;border-radius:10px}
+@keyframes sk{to{background-position:-200% 0}}
+.ic.sk{border-radius:50%}
 </style>
 </head>
 <body>
@@ -57,6 +71,7 @@ h2{font-size:22px;margin:6px 0 12px}
 <div id="banner"><span id="bIc">↑</span><div><span id="bDist"></span> <span id="bTxt"></span><small id="bRoad"></small></div></div>
 <div id="toast"></div>
 <div id="sheet"></div>
+<div id="page"></div>
 
 <script src="/config.js"></script>
 <script>
@@ -99,7 +114,22 @@ function dist(a,b){const R=6371e3,r=Math.PI/180,dl=(b[1]-a[1])*r,dn=(b[0]-a[0])*
 const fmtD = m => m>=1000?(m/1000).toFixed(m>=10000?0:1)+' كم':Math.round(m/10)*10+' م';
 const fmtT = s => {const m=Math.round(s/60);return m>=60?Math.floor(m/60)+' س '+(m%60)+' د':m+' د'};
 const arrive = s => new Date(Date.now()+s*1000).toLocaleTimeString('ar-IQ',{hour:'numeric',minute:'2-digit'});
-const sheet = h => {$('#sheet').innerHTML=h; $('#sheet').scrollTop=0; $('#sheet').style.display='block'};
+const fmtKm = m => (m/1000).toFixed(m<10000?1:0)+' كم';
+const ORIGIN = () => S.me||[map.getCenter().lng,map.getCenter().lat];
+const sheet = h => {if($('#page').style.display==='flex')closePage(); $('#sheet').innerHTML=h; $('#sheet').scrollTop=0; $('#sheet').style.display='block'};
+const skel = () => '<div class="card">'+'<div class="row"><span class="ic sk"></span><span style="flex:1"><b class="sk" style="height:14px;width:60%"></b><small class="sk" style="height:12px;width:40%;margin-top:8px"></small></span></div>'.repeat(5)+'</div>';
+/* صفحة كاملة مستقلة فوق الخريطة (القائمة، الإعدادات، المفضلة) */
+let pgH=false;
+function page(title,html,back){
+  const p=$('#page');
+  p.innerHTML=`<header><button class="bk" onclick="${back||'closePage()'}" aria-label="رجوع">→</button><h2>${title}</h2></header><div class="body">${html}</div>`;
+  p.style.display='flex'; p.querySelector('.body').scrollTop=0;
+  if(!pgH){try{history.pushState({pg:1},'');pgH=true}catch{}}
+}
+function closePage(){$('#page').style.display='none';if(pgH){pgH=false;history.back()}}
+addEventListener('popstate',()=>{if(pgH){pgH=false;$('#page').style.display='none'}});
+/* ارتفاع اللوحة السفلية → يضبط موضع زر الإبلاغ وزر موقعي فوقها دائماً */
+try{new ResizeObserver(()=>document.documentElement.style.setProperty('--sh',$('#sheet').offsetHeight+'px')).observe($('#sheet'))}catch{}
 function clearMarkers(){S.markers.forEach(m=>m.remove());S.markers=[]}
 function pin(c,emoji,onclick){const e=document.createElement('div');e.className='pin';e.textContent=emoji||'📍';if(onclick)e.onclick=ev=>{ev.stopPropagation();onclick()};const m=new mapboxgl.Marker({element:e,anchor:'bottom'}).setLngLat(c).addTo(map);S.markers.push(m);return m}
 async function api(path,opt){ if(!CONFIG.API_BASE) return null; try{const r=await fetch(CONFIG.API_BASE+path,opt);return r.ok?await r.json():null}catch{return null} }
@@ -124,27 +154,44 @@ const CATS=[['وقود','⛽','#e6efff'],['شواحن','🔌','#e3f5e6'],['مو�
  ['مساجد','🕌','#dff1ec'],['مواصلات','🚌','#e6efff'],['تعليم','📖','#fbf0d9'],['ترفيه','🌳','#e3f5e6']];
 async function ownPlaces(q){const l=await api('/places?q='+encodeURIComponent(q));return (l||[]).map(p=>({text:p.name,place_name:p.addr||p.cat,center:[p.lng,p.lat]}))}
 async function geocode(q,poi){
-  const c=map.getCenter();
+  const c=S.me?{lng:S.me[0],lat:S.me[1]}:map.getCenter();
   const u=`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json?access_token=${CONFIG.TOKEN}&language=ar&country=${CONFIG.COUNTRY}&limit=10&proximity=${c.lng},${c.lat}&autocomplete=true${poi?'&types=poi':''}`;
-  try{const own=await ownPlaces(q);const r=await fetch(u);return own.concat((await r.json()).features||[])}catch{toast('تعذّر الاتصال بالخادم');return []}
+  /* الطلبان بالتوازي بدل الانتظار الواحد بعد الآخر */
+  try{const [own,r]=await Promise.all([ownPlaces(q),fetch(u).then(r=>r.json())]);return own.concat(r.features||[])}catch{toast('تعذّر الاتصال بالخادم');return []}
 }
+let catN=0;
 function home(){
+  catN++;
   const g=S.saved, chip=(t,i,a)=>`<button class="chip" onclick="${a}">${i} ${t}</button>`;
   sheet(`<div class="search">🎤<input id="q" placeholder="إلى أين؟" oninput="onSearch(this.value)" autocomplete="off"></div>
   <div class="chips">${chip(g.home?'المنزل':'أضف المنزل','🏠',g.home?`goSaved('home')`:`pickSave('home')`)}${chip(g.work?'العمل':'أضف العمل','💼',g.work?`goSaved('work')`:`pickSave('work')`)}${chip('المفضلة','⭐','favSheet()')}</div>
   <div id="res"><h2>اكتشف ما حولك</h2><div class="grid">${CATS.map((c,i)=>`<button class="cat" onclick="category(${i})"><i style="background:${c[2]}">${c[1]}</i>${c[0]}</button>`).join('')}</div>${recentHtml()}</div>`);
 }
 function recentHtml(){const r=store.get('recent',[]);if(!r.length)return '';return `<h2>الأخيرة</h2><div class="card">${r.map((p,i)=>`<button class="row" onclick="openPlace(store.get('recent',[])[${i}])"><span class="ic">🕘</span><span><b>${esc(p.name)}</b><small>${esc(p.addr||'')}</small></span></button>`).join('')}</div>`}
-let st; function onSearch(v){clearTimeout(st); if(v.trim().length<2){return home2()} st=setTimeout(async()=>{const f=await geocode(v);$('#res').innerHTML=listHtml(f.map(toPlace))},300)}
+let st,sn=0; function onSearch(v){clearTimeout(st); if(v.trim().length<2){return home2()} const n=++sn; st=setTimeout(async()=>{const f=await geocode(v);if(n!==sn||!$('#res'))return;$('#res').innerHTML=listHtml(f.map(toPlace))},250)}
 function home2(){const q=$('#q').value;home();$('#q').value=q;$('#q').focus()}
 const toPlace=f=>({name:f.text,addr:f.place_name,c:f.center});
 let LIST=[];
-function listHtml(p){LIST=p;return p.length?`<div class="card">${p.map((x,i)=>`<button class="row" onclick="openPlace(LIST[${i}])"><span class="ic">📍</span><span><b>${esc(x.name)}</b><small>${esc(x.addr)}${S.me?' · '+fmtD(dist(S.me,x.c)):''}</small></span></button>`).join('')}</div>`:'<p style="padding:20px;color:var(--mu)">لا توجد نتائج. جرّب كلمة أخرى.</p>'}
+function listHtml(p,ic){LIST=p;const o=ORIGIN();return p.length?`<div class="card">${p.map((x,i)=>`<button class="row" onclick="openPlace(LIST[${i}])"><span class="ic">${ic||'📍'}</span><span style="flex:1;min-width:0"><b>${esc(x.name)}</b><small>${esc(x.addr||'')}</small></span><span class="dk">${fmtKm(dist(o,x.c))}</span></button>`).join('')}</div>`:'<p style="padding:20px;color:var(--mu)">لا توجد نتائج. جرّب كلمة أخرى.</p>'}
+/* الأقسام: أقرب الأماكن مرتّبة حسب المسافة بالكيلومتر (الخادم يجلبها من OpenStreetMap + أماكن الإدارة ويخزّنها مؤقتاً) */
+const NEARC=new Map();
 async function category(i){
-  const f=await geocode(CATS[i][0],true), p=f.map(toPlace); clearMarkers();
-  p.forEach((x,k)=>pin(x.c,CATS[i][1],()=>openPlace(x)));
-  if(p.length) map.fitBounds(p.reduce((b,x)=>b.extend(x.c),new mapboxgl.LngLatBounds(p[0].c,p[0].c)),{padding:{top:90,bottom:340,left:40,right:40},maxZoom:15});
-  sheet(`<button class="x" onclick="home()">✕</button><h2>${CATS[i][1]} ${CATS[i][0]}</h2>${listHtml(p)}`);
+  const [name,emoji]=CATS[i], n=++catN, o=ORIGIN();
+  clearMarkers();
+  sheet(`<button class="x" onclick="clearAll()">✕</button><h2>${emoji} ${name}</h2>${skel()}`);
+  const key=name+'|'+o[1].toFixed(2)+'|'+o[0].toFixed(2);
+  let items=NEARC.get(key);
+  if(!items){
+    const r=await api('/nearby?cat='+encodeURIComponent(name)+'&lat='+o[1]+'&lng='+o[0]);
+    items=(r?.items||[]).map(x=>({name:x.name,addr:x.addr,c:[x.lng,x.lat]}));
+    if(!items.length) items=(await geocode(name,true)).map(toPlace); /* احتياطي إن تعذّر الخادم */
+    if(items.length) NEARC.set(key,items);
+  }
+  if(n!==catN) return; /* المستخدم انتقل لشيء آخر */
+  const p=items.map(x=>({...x,_d:dist(o,x.c)})).sort((a,b)=>a._d-b._d).slice(0,25);
+  clearMarkers(); p.forEach(x=>pin(x.c,emoji,()=>openPlace(x)));
+  if(p.length){const b=new mapboxgl.LngLatBounds(o,o);p.slice(0,6).forEach(x=>b.extend(x.c));map.fitBounds(b,{padding:{top:90,bottom:340,left:40,right:40},maxZoom:15})}
+  sheet(`<button class="x" onclick="clearAll()">✕</button><h2>${emoji} ${name}</h2><p class="note">الأقرب أولاً · المسافة من ${S.me?'موقعك':'مركز الخريطة'}</p>${listHtml(p,emoji)}`);
 }
 
 /* ---------- المكان والمسار ---------- */
@@ -152,7 +199,7 @@ function openPlace(p){
   if(!p) return; S.dest=p; clearMarkers(); pin(p.c,'📍'); map.flyTo({center:p.c,zoom:15,pitch:0});
   const r=store.get('recent',[]).filter(x=>x.name!==p.name);r.unshift(p);store.set('recent',r.slice(0,8));
   const fav=S.saved.fav.some(x=>x.name===p.name);
-  sheet(`<button class="x" onclick="clearAll()">✕</button><h2>${esc(p.name)}</h2><p style="color:var(--mu);margin-bottom:6px">${esc(p.addr||'')}${S.me?' · '+fmtD(dist(S.me,p.c)):''}</p>
+  sheet(`<button class="x" onclick="clearAll()">✕</button><h2>${esc(p.name)}</h2><p style="color:var(--mu);margin-bottom:6px">${esc(p.addr||'')}${S.me?' · '+fmtKm(dist(S.me,p.c)):''}</p>
   <div class="acts"><button class="btn" onclick="route()">انطلق</button><button class="btn s" onclick="toggleFav()">${fav?'★':'☆'}</button></div>`);
 }
 function toggleFav(){const p=S.dest,f=S.saved.fav,i=f.findIndex(x=>x.name===p.name);i>=0?f.splice(i,1):f.push(p);store.set('saved',S.saved);openPlace(p)}
@@ -208,7 +255,7 @@ function endNav(){S.nav=false;$('#banner').style.display='none';$('#bSpeed').sty
 function goSaved(k){openPlace(S.saved[k])}
 function pickSave(k){sheet(`<button class="x" onclick="home()">✕</button><h2>ابحث عن ${k==='home'?'المنزل':'العمل'}</h2><div class="search">🔎<input id="q" oninput="saveSearch(this.value,'${k}')" autocomplete="off"></div><div id="res"></div>`);$('#q').focus()}
 let ss; function saveSearch(v,k){clearTimeout(ss);ss=setTimeout(async()=>{const p=(await geocode(v)).map(toPlace);LIST=p;$('#res').innerHTML=`<div class="card">${p.map((x,i)=>`<button class="row" onclick="S.saved['${k}']=LIST[${i}];store.set('saved',S.saved);home()"><span class="ic">📍</span><span><b>${esc(x.name)}</b><small>${esc(x.addr)}</small></span></button>`).join('')}</div>`},300)}
-function favSheet(){const f=S.saved.fav;LIST=f;sheet(`<button class="x" onclick="home()">✕</button><h2>المفضلة</h2>${f.length?listHtml(f):'<p style="padding:20px;color:var(--mu)">لم تضف أي مكان بعد. افتح مكاناً واضغط ☆.</p>'}`)}
+function favSheet(fromMenu){const f=S.saved.fav;page('⭐ المفضلة',f.length?listHtml(f,'⭐'):'<p style="padding:20px;color:var(--mu)">لم تضف أي مكان بعد. افتح مكاناً واضغط ☆.</p>',fromMenu?'menuSheet()':'closePage()')}
 
 /* ---------- الطبقات والقائمة والإعدادات ---------- */
 function layersSheet(){
@@ -220,10 +267,10 @@ function setTheme(k){S.theme=k;store.set('theme',k);map.setStyle(styleUrl());lay
 function setTraffic(v){S.traffic=v;store.set('traffic',v);map.getLayer('traffic')&&map.setLayoutProperty('traffic','visibility',v?'visible':'none')}
 function menuSheet(){
   const r=(i,t,a,x='')=>`<button class="row" onclick="${a}"><span class="ic">${i}</span><b>${t}</b> ${x}</button>`;
-  sheet(`<button class="x" onclick="home()">✕</button><h2>القائمة</h2><div style="text-align:center;margin-bottom:10px"><b style="font-size:22px;color:var(--g)">دليني</b><br><small style="color:var(--mu)">v1.0.9</small></div>
-  <div class="card">${r('👤','رحلة مشتركة',`toast('قريباً')`)}${r('📍','العائلة <small style="color:var(--g)">تجريبي</small>',`toast('قريباً')`)}${r('♥','المفضلة','favSheet()')}${r('☁','خرائط دون اتصال',`toast('تتطلب نسخة التطبيق (Android/iOS)')`)}${r('➕','إضافة مكان','addPlaceSheet()')}${r('⚙','الإعدادات','settingsSheet()')}${r('✉','مشكلة أو اقتراح',`toast('شكراً! أرسلها عبر واتساب')`)}</div>`);
+  page('القائمة',`<div style="text-align:center;margin:6px 0 20px"><div style="font-size:40px;line-height:1.2">🧭</div><b style="font-size:26px;color:var(--g)">دليني</b><br><small style="color:var(--mu)">v1.2.0</small></div>
+  <div class="card">${r('👤','رحلة مشتركة',`toast('قريباً')`)}${r('📍','العائلة <small style="color:var(--g)">تجريبي</small>',`toast('قريباً')`)}${r('♥','المفضلة','favSheet(1)')}${r('☁','خرائط دون اتصال',`toast('تتطلب نسخة التطبيق (Android/iOS)')`)}${r('➕','إضافة مكان','addPlaceSheet()')}${r('⚠️','إبلاغ عن حدث على الطريق','reportSheet()')}${r('⚙','الإعدادات','settingsSheet()')}${r('✉','مشكلة أو اقتراح',`toast('شكراً! أرسلها عبر واتساب')`)}</div>`);
 }
-function settingsSheet(){sheet(`<button class="x" onclick="menuSheet()">✕</button><h2>الإعدادات</h2><div class="card"><label class="row"><b style="flex:1">التوجيه الصوتي</b><input type="checkbox" ${S.voice?'checked':''} onchange="S.voice=this.checked;store.set('voice',S.voice)" style="width:24px;height:24px;accent-color:var(--g)"></label></div>`)}
+function settingsSheet(){page('⚙ الإعدادات',`<div class="card"><label class="row"><b style="flex:1">التوجيه الصوتي</b><input type="checkbox" ${S.voice?'checked':''} onchange="S.voice=this.checked;store.set('voice',S.voice)" style="width:24px;height:24px;accent-color:var(--g)"></label></div>`,'menuSheet()')}
 
 /* ---------- البلاغات والتأكيد ---------- */
 const DEVICE=store.get('dev',null)||(()=>{const d=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now());store.set('dev',d);return d})();

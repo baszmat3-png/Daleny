@@ -21,7 +21,8 @@ const PASS=process.env.ADMIN_PASSWORD;if(!PASS){console.error('حدّد ADMIN_PA
 const sessions=new Set(),hits=new Map();
 const rl=(max,ms)=>(q,s,n)=>{const k=q.ip+q.path,now=Date.now(),h=(hits.get(k)||[]).filter(t=>now-t<ms);if(h.length>=max)return s.status(429).json({error:'many'});h.push(now);hits.set(k,h);n()};
 setInterval(()=>hits.clear(),3600e3);
-const dm=(a,b,c,d)=>{const r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return 12742e3*Math.asin(Math.sqrt(h))};
+// المسافة بالمتر بين (lng1,lat1) و(lng2,lat2) — haversine
+const dm=(lng1,lat1,lng2,lat2)=>{const r=Math.PI/180,x=(lng2-lng1)*r,y=(lat2-lat1)*r,h=Math.sin(y/2)**2+Math.cos(lat1*r)*Math.cos(lat2*r)*Math.sin(x/2)**2;return 12742e3*Math.asin(Math.sqrt(h))};
 const num=(v,a,b)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=b;
 const str=(v,n)=>String(v??'').trim().slice(0,n);
 const id=v=>{const n=parseInt(v,10);return Number.isSafeInteger(n)?n:-1};
@@ -31,6 +32,60 @@ app.get('/healthz',w(async(q,s)=>{await Q('SELECT 1');s.send('ok')}));
 app.get('/api/config',w(async(q,s)=>{const c=await cfg();s.json({confirm_radius:c.confirm_radius})}));
 app.get('/api/places',rl(120,60000),w(async(q,s)=>{const t=str(q.query.q,60);
  s.json(await Q('SELECT id,name,cat,lat,lng,addr,phone FROM dl_places WHERE name LIKE ? OR cat=? LIMIT 40',['%'+t+'%',t]))}));
+/* ---------- أقرب الأماكن حسب القسم (OpenStreetMap عبر Overpass + أماكن الإدارة) ---------- */
+const NEAR={
+ 'وقود':{t:['["amenity"="fuel"]'],n:'محطة وقود'},
+ 'شواحن':{t:['["amenity"="charging_station"]'],n:'شاحن سيارات'},
+ 'مواقف':{t:['["amenity"="parking"]'],n:'موقف سيارات'},
+ 'مطاعم':{t:['["amenity"~"^(restaurant|fast_food|cafe)$"]'],n:'مطعم'},
+ 'بقالة':{t:['["shop"~"^(supermarket|convenience|grocery|greengrocer|general)$"]'],n:'بقالة'},
+ 'مستشفيات':{t:['["amenity"~"^(hospital|clinic)$"]'],n:'مستشفى'},
+ 'تسوق':{t:['["shop"~"^(mall|department_store|clothes|shoes)$"]'],n:'متجر'},
+ 'بنوك':{t:['["amenity"~"^(bank|atm)$"]'],n:'بنك'},
+ 'مساجد':{t:['["amenity"="place_of_worship"]["religion"="muslim"]','["building"="mosque"]'],n:'مسجد'},
+ 'مواصلات':{t:['["amenity"="bus_station"]','["railway"="station"]','["public_transport"="station"]'],n:'محطة مواصلات'},
+ 'تعليم':{t:['["amenity"~"^(school|university|college|kindergarten)$"]'],n:'مؤسسة تعليمية'},
+ 'ترفيه':{t:['["leisure"~"^(park|garden|playground|amusement_arcade)$"]','["tourism"~"^(zoo|theme_park|attraction)$"]'],n:'ترفيه'}
+};
+const OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+async function overpass(q){
+ let err;
+ for(const u of OVP){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),9000);
+  try{
+   const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded','User-Agent':'Daleny/1.2'},signal:c.signal});
+   if(!r.ok)throw new Error('overpass '+r.status);
+   return (await r.json()).elements||[];
+  }catch(e){err=e}finally{clearTimeout(t)}
+ }
+ throw err;
+}
+const nearCache=new Map(),inflight=new Map(),NEAR_TTL=6*3600e3;
+// يجرّب 4 ثم 12 ثم 35 كم حتى يجد 8 أماكن على الأقل، والنتائج تُخزَّن لخلايا ~2 كم
+async function osmNear(cat,lat,lng){
+ const def=NEAR[cat],la=Math.round(lat*50)/50,ln=Math.round(lng*50)/50;let list=[];
+ for(const r of [4000,12000,35000]){
+  const key=cat+'|'+la+'|'+ln+'|'+r,hit=nearCache.get(key);
+  if(hit&&Date.now()-hit.t<NEAR_TTL)list=hit.v;
+  else{
+   if(!inflight.has(key))inflight.set(key,(async()=>{
+    const q='[out:json][timeout:10];('+def.t.map(t=>`nwr${t}(around:${r},${la},${ln});`).join('')+');out center 150;';
+    const v=(await overpass(q)).map(e=>{const c=e.center||e,g=e.tags||{};return{name:str(g['name:ar']||g.name||g['name:en']||g.brand||def.n,80),addr:str(g['addr:street']||g['addr:full']||'',120),lat:c.lat,lng:c.lon}}).filter(p=>num(p.lat,-90,90)&&num(p.lng,-180,180));
+    nearCache.set(key,{t:Date.now(),v});if(nearCache.size>500)nearCache.delete(nearCache.keys().next().value);return v})().finally(()=>inflight.delete(key)));
+   list=await inflight.get(key);
+  }
+  if(list.length>=8)break;
+ }
+ return list;
+}
+app.get('/api/nearby',rl(60,60000),w(async(q,s)=>{
+ const cat=str(q.query.cat,20),lat=+q.query.lat,lng=+q.query.lng;
+ if(!NEAR[cat]||!num(lat,-90,90)||!num(lng,-180,180))return s.sendStatus(400);
+ const own=(await Q('SELECT name,addr,lat,lng FROM dl_places WHERE cat=? AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? LIMIT 60',[cat,lat-.4,lat+.4,lng-.4,lng+.4])).map(p=>({...p,own:1}));
+ let osm=[];try{osm=await osmNear(cat,lat,lng)}catch(e){console.error('overpass',e.message)}
+ const items=own.concat(osm).map(p=>({name:p.name,addr:p.addr||'',lat:p.lat,lng:p.lng,own:p.own||0,d:Math.round(dm(lng,lat,p.lng,p.lat))})).sort((a,b)=>a.d-b.d).slice(0,40);
+ s.set('Cache-Control','public, max-age=120').json({items});
+}));
 app.get('/api/reports',w(async(q,s)=>{const b=String(q.query.bbox||'').split(',').map(Number);if(b.length!==4||b.some(isNaN))return s.status(400).json([]);
  const c=await cfg(),now=Date.now(),a=now-c.ttl_hours*3600e3,cam=now-c.camera_days*864e5;
  s.json(await Q(`SELECT id,type,lat,lng,created,"yes" AS yes,"no" AS no FROM dl_reports WHERE status='active' AND lng BETWEEN ? AND ? AND lat BETWEEN ? AND ? AND ((type=4 AND confirmed>?) OR (type<>4 AND confirmed>?)) LIMIT 300`,[b[0],b[2],b[1],b[3],cam,a]))}));
